@@ -126,6 +126,7 @@ namespace SIPSorcery.Net
                 foundation = iceCandidate.foundation;
                 priority = iceCandidate.priority;
                 component = iceCandidate.component;
+                protocol = iceCandidate.protocol;
                 address = iceCandidate.address;
                 port = iceCandidate.port;
                 type = iceCandidate.type;
@@ -200,9 +201,14 @@ namespace SIPSorcery.Net
                     candidate.component = candidateComponent;
                 }
 
-                if (Enum.TryParse<RTCIceProtocol>(candidateFields[2], out var candidateProtocol))
+                if (Enum.TryParse<RTCIceProtocol>(candidateFields[2], true, out var candidateProtocol))
                 {
                     candidate.protocol = candidateProtocol;
+                }
+                else if (string.Equals(candidateFields[2], "ssltcp", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Chrome's TCP with a pseudo-TLS handshake, offered by Google's media servers on 443.
+                    candidate.protocol = RTCIceProtocol.tcp;
                 }
 
                 if (uint.TryParse(candidateFields[3], out var candidatePriority))
