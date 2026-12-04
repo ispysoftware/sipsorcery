@@ -774,7 +774,7 @@ namespace SIPSorcery.Net
                 {
                     foreach (var iceCandidate in remoteSdp.IceCandidates)
                     {
-                        addIceCandidate(new RTCIceCandidateInit { candidate = iceCandidate });
+                        AddRemoteSdpCandidate(iceCandidate);
                     }
                 }
 
@@ -786,7 +786,7 @@ namespace SIPSorcery.Net
                     {
                         foreach (var iceCandidate in media.IceCandidates)
                         {
-                            addIceCandidate(new RTCIceCandidateInit { candidate = iceCandidate });
+                            AddRemoteSdpCandidate(iceCandidate);
                         }
                     }
 
@@ -1471,6 +1471,23 @@ namespace SIPSorcery.Net
             else
             {
                 logger.LogWarning($"Remote ICE candidate not added as no available ICE session for component {candidate.component}.");
+            }
+        }
+
+        /// <summary>
+        /// Adds a candidate from a remote session description. A line that can't be parsed is
+        /// skipped, as browsers do, rather than failing the whole description: the other
+        /// candidates may still connect.
+        /// </summary>
+        private void AddRemoteSdpCandidate(string candidateLine)
+        {
+            try
+            {
+                addIceCandidate(new RTCIceCandidateInit { candidate = candidateLine });
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning($"Remote ICE candidate skipped, it could not be parsed ({ex.Message}): {candidateLine}");
             }
         }
 

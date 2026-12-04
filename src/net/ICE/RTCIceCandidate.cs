@@ -167,10 +167,6 @@ namespace SIPSorcery.Net
             priority = GetPriority();
         }
 
-        private static bool IsTransportToken(string token) =>
-            string.Equals(token, "udp", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(token, "tcp", StringComparison.OrdinalIgnoreCase);
-
         public static RTCIceCandidate Parse(string candidateLine)
         {
             if (string.IsNullOrEmpty(candidateLine))
@@ -188,7 +184,9 @@ namespace SIPSorcery.Net
                 // Some servers send an empty foundation, e.g. Google's ice-lite media servers for
                 // Nest cameras: "candidate: 1 udp 2113932031 74.125.247.225 19305 typ host". Trimming
                 // that leaves the component first and shifts every field, so put the empty foundation back.
-                if (fieldList.Count > 2 && IsTransportToken(fieldList[1]) && !IsTransportToken(fieldList[2]))
+                // Six fields come before "typ" (foundation component transport priority address port);
+                // five means the foundation was empty, whatever the transport token is.
+                if (fieldList.IndexOf("typ") == 5)
                 {
                     fieldList.Insert(0, string.Empty);
                 }
