@@ -298,12 +298,18 @@ namespace SIPSorcery.Net
                     m_rtpReceiver.Start();
                 }
 
-                // Await the async operation directly. THIS IS THE KEY CHANGE.
-                // It is non-blocking and frees the calling thread.
                 var socketAddress = ReferenceEquals(sendSocket, RtpSocket) ? GetRtpSendAddress(sendSocket, dstEndPoint) : null;
                 if (socketAddress != null)
                 {
-                    await sendSocket.SendToAsync(buffer, SocketFlags.None, socketAddress).ConfigureAwait(false);
+                    // Synchronous on purpose. SendToAsync with a SocketAddress is not safe for concurrent
+                    // sends on one socket (.NET 8 to 10): it puts its cached event args back for reuse when
+                    // the send completes synchronously and only then clears their address, wiping the one
+                    // another thread has just set. That send throws ArgumentException "Null is not a valid
+                    // value for e.RemoteEndPoint" and the packet is lost. Audio, video, RTCP and STUN all
+                    // send on this socket from different threads. SendTo calls sendto directly with no
+                    // shared state, and a UDP send only waits if the socket's send buffer is full.
+                    // https://github.com/dotnet/runtime/issues/138334 (open, milestone .NET 12).
+                    sendSocket.SendTo(buffer.Span, SocketFlags.None, socketAddress);
                 }
                 else
                 {
