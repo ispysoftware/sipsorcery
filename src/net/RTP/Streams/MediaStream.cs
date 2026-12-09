@@ -647,6 +647,7 @@ namespace SIPSorcery.net.RTP
         {
             var packetSpan = packetBuffer.AsSpan();
             int cursor = 0;
+            int recordTwccSeq = -1;
 
             // A. Write the main 12-byte header. The extension bit is patched in later if extensions are written.
             cursor += RTPHeader.WriteFixedHeader(packetSpan, markerBit, payloadType, seq, timestamp, LocalTrack.Ssrc);
@@ -681,7 +682,7 @@ namespace SIPSorcery.net.RTP
                         // here: its setter takes an object, so it boxed the seqnum on every packet
                         // for a value nothing on the send path reads).
                         var twccSeq = unchecked((ushort)Interlocked.Increment(ref _twccPacketCount));
-                        TwccSentPackets.RecordSend(twccSeq, Stopwatch.GetTimestamp());
+                        recordTwccSeq = twccSeq;
                         bytesWritten = twccExt.Marshal(packetSpan.Slice(currentExtensionCursor), twccSeq);
                     }
                     else
@@ -723,6 +724,14 @@ namespace SIPSorcery.net.RTP
             cursor += payload.Length;
 
             packetLength = cursor;
+
+            // The send record for transport-wide feedback, made here and not where the seqnum
+            // is written because the packet's size is only known now. The time is a few
+            // microseconds later for it, which no estimator can see.
+            if (recordTwccSeq >= 0)
+            {
+                TwccSentPackets.RecordSend((ushort)recordTwccSeq, Stopwatch.GetTimestamp(), packetLength);
+            }
 
             // D. Handle SRTP protection.
             ProtectRtpPacket protectRtpPacket = SecureContext?.ProtectRtpPacket;

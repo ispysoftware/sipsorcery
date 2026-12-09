@@ -46,7 +46,7 @@ namespace SIPSorcery.Net
         // 8192 seqnums is 16 seconds of video at 500 packets a second; feedback arrives within a
         // second or so of the send. Was one slot per 16-bit seqnum: a 512 KB array on the large
         // object heap for every stream of every peer connection, the audio stream's never written
-        // to. The two arrays here are 64 KB and 16 KB, under the large object threshold, and are
+        // to. The arrays here are 64 KB and twice 16 KB, under the large object threshold, and are
         // not allocated until the stream sends its first TWCC-tagged packet.
         private const int WINDOW = 8192; // power of two
         private const int WINDOW_MASK = WINDOW - 1;
@@ -54,6 +54,7 @@ namespace SIPSorcery.Net
         // 0 in _sendTimes marks an empty slot: Stopwatch timestamps are never 0 in practice.
         private long[] _sendTimes;
         private ushort[] _seqnums;
+        private ushort[] _sizes;
         private int _count;
 
         /// <summary>
@@ -63,13 +64,16 @@ namespace SIPSorcery.Net
         /// </summary>
         /// <param name="sequenceNumber">TWCC sequence number stamped on the packet.</param>
         /// <param name="sendTimeTicks">Monotonic timestamp, typically Stopwatch.GetTimestamp().</param>
-        public void RecordSend(ushort sequenceNumber, long sendTimeTicks)
+        /// <param name="packetSize">Bytes in the RTP packet (header, extensions and payload), for
+        /// an estimator that measures the rate the receiver acknowledged. 0 if not known.</param>
+        public void RecordSend(ushort sequenceNumber, long sendTimeTicks, int packetSize = 0)
         {
             var sendTimes = _sendTimes;
             if (sendTimes == null)
             {
-                // The seqnum array first: a reader takes _sendTimes being set to mean both are there.
+                // The other arrays first: a reader takes _sendTimes being set to mean all are there.
                 Volatile.Write(ref _seqnums, new ushort[WINDOW]);
+                Volatile.Write(ref _sizes, new ushort[WINDOW]);
                 sendTimes = new long[WINDOW];
                 Volatile.Write(ref _sendTimes, sendTimes);
             }
@@ -83,7 +87,25 @@ namespace SIPSorcery.Net
             // Seqnum before time, and the reader takes them in the opposite order: it can then never
             // pair this packet's time with the seqnum the slot held before.
             Volatile.Write(ref _seqnums[index], sequenceNumber);
+            Volatile.Write(ref _sizes[index], (ushort)Math.Clamp(packetSize, 0, ushort.MaxValue));
             Volatile.Write(ref sendTimes[index], sendTimeTicks);
+        }
+
+        /// <summary>
+        /// Look up the previously-recorded send time and size for a seqnum.
+        /// </summary>
+        /// <returns>True if a send is held for this seqnum (the caller should still reject a
+        /// timestamp that is implausibly old).</returns>
+        public bool TryGetSend(ushort sequenceNumber, out long sendTimeTicks, out int packetSize)
+        {
+            if (TryGetSendTime(sequenceNumber, out sendTimeTicks))
+            {
+                packetSize = Volatile.Read(ref _sizes[sequenceNumber & WINDOW_MASK]);
+                return true;
+            }
+
+            packetSize = 0;
+            return false;
         }
 
         /// <summary>
